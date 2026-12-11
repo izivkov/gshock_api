@@ -18,7 +18,7 @@ from gshock_api.exceptions import GShockConnectionError
 from gshock_api.gshock_api import GshockAPI
 from gshock_api.logger import logger
 from gshock_api.model.event import Event, RepeatPeriod, create_event_date
-from gshock_api.watch_info import watch_info
+from gshock_api.watch_info import WatchModel, watch_info
 
 destructive = True  # Set to True to enable destructive tests (time change, alarms, etc.)
 
@@ -66,7 +66,38 @@ async def run_api_tests(argv: Sequence[str]) -> None:  # noqa: PLR0915
         logger.info(f"pressed button: {pressed_button}")
 
         steps_life_log = await api.get_step_count()
-        logger.info(f"steps life log: {steps_life_log}")
+        if watch_info.model == WatchModel.DW_H5600:
+            logger.info("========================================================================")
+            logger.info("DW-H5600 HEALTH & LIFELOG DATA")
+            logger.info("========================================================================")
+            logger.info(f"  Recorded Timestamp : {steps_life_log.timestamp}")
+            logger.info(f"  Total Steps Today  : {steps_life_log.current_day_steps} steps")
+            if steps_life_log.h5600:
+                h = steps_life_log.h5600
+                logger.info(f"  Active Energy      : ~{h.energyKcal} kcal")
+                if h.heartRate:
+                    logger.info(
+                        f"  Heart Rate Summary : Min {h.heartRate.minBpm} BPM | "
+                        f"Resting {h.heartRate.restingBpm} BPM | "
+                        f"Max {h.heartRate.maxBpm} BPM"
+                    )
+                if h.recentHeartRate:
+                    logger.info(
+                        f"  Recent HR Samples  : {h.recentHeartRate.count} readings | "
+                        f"Avg {h.recentHeartRate.averageBpm} BPM "
+                        f"({h.recentHeartRate.minBpm}–{h.recentHeartRate.maxBpm} BPM)"
+                    )
+                if h.lifeLogPending is not None:
+                    status_str = "Health Logs Pending" if h.lifeLogPending else "Up to date"
+                    logger.info(f"  LifeLog Status     : {status_str}")
+            if steps_life_log.hourly_by_hour:
+                logger.info("  Hourly Steps Breakdown:")
+                for hour, count in enumerate(steps_life_log.hourly_by_hour):
+                    if count and count > 0:
+                        logger.info(f"    {hour:02d}:00 -> {count:5d} steps")
+            logger.info("========================================================================")
+        else:
+            logger.info(f"steps life log: {steps_life_log}")
 
         watch_name = await api.get_watch_name()
         logger.info(f"got watch name: {watch_name}")

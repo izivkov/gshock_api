@@ -3,6 +3,7 @@ from enum import Enum, auto
 from typing import Any
 
 from gshock_api.protocols.analogue_protocol import AnalogueProtocol
+from gshock_api.protocols.h5600_protocol import H5600_PROTOCOL
 from gshock_api.protocols.mip_protocol import MipProtocol
 from gshock_api.protocols.standard_protocol import StandardProtocol
 from gshock_api.protocols.watch_protocol import WatchProtocol
@@ -81,6 +82,7 @@ class ModelInfo:
     hasAppInfo: bool = True
     hasExerciseProfile: bool = False
     hasExcersiseProfile: bool = False
+    faceCount: int = 0
     protocol: WatchProtocol = field(default_factory=lambda: STANDARD_PROTOCOL)
 
 _MODEL_LIST: list[ModelInfo] = [
@@ -210,10 +212,14 @@ _MODEL_LIST: list[ModelInfo] = [
         hasAutoLight=True, hasReminders=False,
         vibrate=True, chimeInSettings=True,
         findButtonUserDefined=True,
+        hasPowerSavingMode=False,
         shortLightDuration="1.5s", longLightDuration="5s",
-        hasBatteryLevel=False, alwaysConnected=True, hasDateFormat=False,
+        hasBatteryLevel=True, batteryLevelLowerLimit=0, batteryLevelUpperLimit=6,
+        alwaysConnected=True, hasDateFormat=False,
         weekLanguageSupported=False,
         hasStepCounter=True,
+        faceCount=3,
+        protocol=H5600_PROTOCOL,
     ),
     ModelInfo(model=WatchModel.DW, hasAutoLight=True, hasReminders=False),
     ModelInfo(
@@ -487,6 +493,7 @@ class WatchInfo:
             "hasStepCounter": info.hasStepCounter,
             "hasNewTimeFormat": info.hasNewTimeFormat,
             "hasSecondDial": info.hasSecondDial,
+            "faceCount": info.faceCount,
         }
 
     def set_address(self, address: str) -> None:
@@ -609,7 +616,11 @@ class WatchInfo:
     @property
     def hasExcersiseProfile(self) -> bool:
         return self.info.hasExcersiseProfile
-    
+
+    @property
+    def faceCount(self) -> int:
+        return self.info.faceCount
+
     @property
     def hasMultipleFonts(self) -> bool:
         return self.info.hasMultipleFonts

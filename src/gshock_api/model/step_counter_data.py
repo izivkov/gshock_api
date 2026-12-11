@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Any
 
 
 @dataclass
@@ -36,6 +37,8 @@ class StepCounterData:
     # Raw pending buckets and committed distance components from the life-log.
     pending_intensity: tuple[int, ...] = ()
     committed_distances: list[int] = field(default_factory=list)
+    # DW-H5600 (Module 3516) LifeLog health data breakdown
+    h5600: Any | None = None
 
     @classmethod
     def unavailable(cls) -> "StepCounterData":

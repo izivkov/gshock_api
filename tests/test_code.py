@@ -280,6 +280,18 @@ class TestGShockFunctionalAPI(unittest.TestCase):
         self.assertEqual(watch_info.model, WatchModel.GW)
         self.assertEqual(watch_info.worldCitiesCount, 6)
         self.assertIsInstance(watch_info.protocol, StandardProtocol)
+
+        from gshock_api.protocols.h5600_protocol import H5600Protocol
+        watch_info.set_name_and_model("CASIO DW-H5600")
+        self.assertEqual(watch_info.model, WatchModel.DW_H5600)
+        self.assertTrue(watch_info.hasStepCounter)
+        self.assertEqual(watch_info.faceCount, 3)
+        self.assertTrue(watch_info.hasBatteryLevel)
+        self.assertEqual(watch_info.batteryLevelLowerLimit, 0)
+        self.assertEqual(watch_info.batteryLevelUpperLimit, 6)
+        self.assertFalse(watch_info.hasPowerSavingMode)
+        self.assertIsInstance(watch_info.protocol, H5600Protocol)
+
         watch_info.reset()
 
     # --- Step Counter Tests ---
