@@ -39,6 +39,14 @@ class StepCounterData:
     committed_distances: list[int] = field(default_factory=list)
     # DW-H5600 (Module 3516) LifeLog health data breakdown
     h5600: Any | None = None
+    # True when a DW-H5600 read stopped early: what the watch had sent is kept, the rest stays on the watch.
+    stopped_early: bool = False
+    # The read was left for the watch's next connection, and why (the NEXT_LINK_* constants): an expected case, not a failure.
+    at_next_link: str | None = None
+
+    NEXT_LINK_BUSY = "the watch is busy"
+    NEXT_LINK_DROPPED = "the link dropped"
+    NEXT_LINK_NO_SETUP = "the watch's setup did not end on this link"
 
     @classmethod
     def unavailable(cls) -> "StepCounterData":

@@ -32,6 +32,14 @@ class Connection:
     def notification_handler(
         self, characteristic: BleakGATTCharacteristic, data: bytearray
     ) -> None:
+        from gshock_api.protocols.h5600_protocol import H5600_PROTOCOL
+        from gshock_api.watch_info import watch_info
+
+        # The DW-H5600 routes every notification through the dispatcher: its protocol decides the key, so that the
+        # LifeLog transfer gets its fragments by channel while the watch's own 49/47 messages are always answered.
+        if watch_info.protocol is H5600_PROTOCOL:
+            message_dispatcher.MessageDispatcher.on_received(bytes(data))
+            return
         # Lifelog transfers are fragmented on the DRSP/Convoy characteristics;
         # continuation packets do not contain a command key and must bypass
         # the normal first-byte dispatcher.
@@ -46,6 +54,16 @@ class Connection:
             StepCounterIO.on_received(bytes(data))
             return
         message_dispatcher.MessageDispatcher.on_received(data)
+
+    def _on_disconnected(self, client: BleakClient) -> None:
+        """The link dropped (or was closed): a running DW-H5600 transfer ends at once and the keep-alive state starts over."""
+        logger.info("Connection closed")
+        from gshock_api.iolib.h5600_connection import ConnectionKeepAlive, H5600Link
+        from gshock_api.iolib.h5600_health_io import H5600HealthIO
+
+        H5600HealthIO.on_link_lost()
+        ConnectionKeepAlive.reset()
+        H5600Link.detach()
 
     async def init_characteristics_map(self) -> None:
         """Populates self.characteristics_map with UUIDs of all available characteristics."""
@@ -77,7 +95,7 @@ class Connection:
             if self.address is None:
                 return False
 
-            self.client = BleakClient(self.address)
+            self.client = BleakClient(self.address, disconnected_callback=self._on_disconnected)
             await self.client.connect()
 
             if not self.client.is_connected:
@@ -100,6 +118,10 @@ class Connection:
                         except Exception as e:
                             logger.debug(f"start_notify failed for {char.uuid}: {e}")
 
+            from gshock_api.iolib.h5600_connection import ConnectionKeepAlive, H5600Link
+
+            ConnectionKeepAlive.reset()
+            H5600Link.attach(self)
             return True
 
         except Exception as e:

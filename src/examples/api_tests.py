@@ -72,9 +72,16 @@ async def run_api_tests(argv: Sequence[str]) -> None:  # noqa: PLR0915
             logger.info("========================================================================")
             logger.info(f"  Recorded Timestamp : {steps_life_log.timestamp}")
             logger.info(f"  Total Steps Today  : {steps_life_log.current_day_steps} steps")
+            if steps_life_log.current_day_steps is None and not steps_life_log.h5600:
+                from gshock_api.iolib.h5600_health_io import H5600HealthIO
+
+                why = steps_life_log.at_next_link or H5600HealthIO.last_error or "no LifeLog was read"
+                logger.info(f"  No LifeLog data     : {why}")
+            if steps_life_log.stopped_early:
+                logger.info("  Read stopped early : what the watch had sent is shown, the rest stays on the watch")
             if steps_life_log.h5600:
                 h = steps_life_log.h5600
-                logger.info(f"  Active Energy      : ~{h.energyKcal} kcal")
+                logger.info(f"  Energy Today       : {h.energyKcal} kcal (the watch's total for the day)")
                 if h.heartRate:
                     logger.info(
                         f"  Heart Rate Summary : Min {h.heartRate.minBpm} BPM | "
@@ -85,11 +92,43 @@ async def run_api_tests(argv: Sequence[str]) -> None:  # noqa: PLR0915
                     logger.info(
                         f"  Recent HR Samples  : {h.recentHeartRate.count} readings | "
                         f"Avg {h.recentHeartRate.averageBpm} BPM "
-                        f"({h.recentHeartRate.minBpm}–{h.recentHeartRate.maxBpm} BPM)"
+                        f"({h.recentHeartRate.minBpm}-{h.recentHeartRate.maxBpm} BPM)"
+                    )
+                if h.heartRateSlots:
+                    logger.info(f"  Heart Rate Slots   : {len(h.heartRateSlots)} two-minute slots, newest {h.heartRateSlots[-1].time}")
+                if h.activity:
+                    a = h.activity
+                    logger.info(
+                        f"  Activity (seconds) : run {a.runSeconds} | walk {a.walkSeconds} | cycle {a.cycleSeconds} | "
+                        f"sitting {a.sittingSeconds} | other {a.otherSeconds} | still {a.stillSeconds} | active {a.activeSeconds}"
+                    )
+                if h.stepGoal is not None:
+                    logger.info(f"  Step Goal          : {h.stepGoal}")
+                if h.closedDays:
+                    d = h.closedDays[-1]
+                    logger.info(f"  Newest Closed Day  : {d.date} steps {d.steps} energy {d.energyKcal} kcal (of {len(h.closedDays)} days)")
+                if h.earlierHours:
+                    logger.info(f"  Earlier Days Hours : {len(h.earlierHours)} hours kept on their own days")
+                if h.sleep and h.sleep.night:
+                    n = h.sleep.night
+                    logger.info(
+                        f"  Sleep              : {n.date} score {n.sleepScore} total {n.totalSleepMinutes} min "
+                        f"(deep {n.deepMinutes}, light {n.lightMinutes}, REM {n.remMinutes}, awake {n.awakeMinutes}) "
+                        f"| {len(h.sleep.stages)} stage changes"
+                    )
+                if h.body:
+                    b = h.body
+                    logger.info(
+                        f"  Body               : SpO2 {len(b.spo2)} | breathing sessions {len(b.breathingSessions)} | "
+                        f"stairs {len(b.stairs)} | cardio {'yes' if b.cardio or b.cardioNow else 'no'}"
                     )
                 if h.lifeLogPending is not None:
                     status_str = "Health Logs Pending" if h.lifeLogPending else "Up to date"
                     logger.info(f"  LifeLog Status     : {status_str}")
+                if h.activityLogPending:
+                    logger.info("  Workouts           : the watch holds workouts waiting to be read")
+            for warning in steps_life_log.warnings:
+                logger.info(f"  Note               : {warning}")
             if steps_life_log.hourly_by_hour:
                 logger.info("  Hourly Steps Breakdown:")
                 for hour, count in enumerate(steps_life_log.hourly_by_hour):
