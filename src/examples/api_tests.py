@@ -178,6 +178,9 @@ async def test_h5600_health(api: GshockAPI) -> None:
 
     await test_h5600_settings(api)
 
+    if destructive:
+        await test_h5600_watch_faces(api)
+
 
 async def test_h5600_settings(api: GshockAPI) -> None:
     """Read only: nothing is changed, and the workouts stay marked as new on the watch."""
@@ -193,6 +196,32 @@ async def test_h5600_settings(api: GshockAPI) -> None:
             logger.info(f"{name}: {pformat(await read())}")
         except Exception as error:  # report it and go on with the next one
             logger.error(f"{name} failed: {error}")
+
+
+async def test_h5600_watch_faces(api: GshockAPI) -> None:
+    """Tests changing watch faces on the DW-H5600 / GBX-H5600.
+    Cycles through all available watch face layouts and restores the original."""
+    logger.info("--- Testing H5600 Watch Faces ---")
+    try:
+        initial_face = await api.get_watch_face()
+        logger.info(f"Initial watch face: {initial_face}")
+
+        for face_num in range(1, 5):
+            logger.info(f"Setting watch face to {face_num}...")
+            try:
+                await api.set_watch_face(face_num)
+                updated_face = await api.get_watch_face()
+                logger.info(f"Watch face set successfully: {updated_face}")
+                await asyncio.sleep(1)
+            except Exception as e:
+                logger.error(f"Failed to set watch face {face_num}: {e}")
+
+        logger.info(f"Restoring initial watch face {initial_face.face}...")
+        await api.set_watch_face(initial_face.face)
+        restored = await api.get_watch_face()
+        logger.info(f"Restored watch face: {restored}")
+    except Exception as error:
+        logger.error(f"test_h5600_watch_faces failed: {error}")
 
 
 def log_h5600_health(data: StepCounterData) -> None:
