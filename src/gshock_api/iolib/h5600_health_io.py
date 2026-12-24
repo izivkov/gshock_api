@@ -21,7 +21,8 @@ from collections.abc import Awaitable, Callable
 from datetime import tzinfo
 from typing import Any
 
-from gshock_api.iolib.h5600_connection import ConnectionKeepAlive, H5600Link, write_back_value
+from gshock_api.iolib.h5600_connection import H5600Link, write_back_value
+from gshock_api.iolib.h5600_connection_setup import ConnectionSetup, SetupWait
 from gshock_api.iolib.h5600_health_decoder import H5600HealthDecoder
 from gshock_api.iolib.h5600_lifelog_sync import H5600Channel, H5600LifeLogSync, H5600Write, NotReadyAnswers
 from gshock_api.logger import logger
@@ -89,10 +90,10 @@ class H5600HealthIO:
     busy_give_up_s = 8.0
     MAX_TRANSFER_ATTEMPTS = 3
 
-    #: The setup reads of one transfer. The connection setup of the Kotlin library lets the watch finish its own setup
-    #: first and then reads only ``0x43`` and ``0x28``; this library does not run that setup yet, so every transfer replays the
-    #: whole sequence.
+    #: The setup reads of one transfer. Once the watch has said ``47 01`` (the connection setup is done) only the step goal and
+    #: the watch condition are read; before that, or when the watch never says it, the whole sequence is replayed.
     SETUP_COMMANDS: tuple[int, ...] = H5600LifeLogSync.SETUP_COMMANDS
+    QUICK_SETUP_COMMANDS: tuple[int, ...] = (0x43, 0x28)
 
     #: What the screen shows while a read is retried, or None.
     status: str | None = None
@@ -213,10 +214,23 @@ class H5600HealthIO:
         cls._connection = connection
         H5600Link.attach(connection)
         try:
+            # The transfer starts when the watch's own setup is done (47 01): the connection setup runs first. A program that
+            # never read 0x10 gets its setup started here. If the watch never says it, the transfer still goes on, with the
+            # full setup replay (the Kotlin library leaves such a link alone and reads at the next one).
+            ConnectionSetup.ensure_started()
+            if ConnectionSetup.step_name() != "IDLE":
+                waited = await ConnectionSetup.await_watch_setup_result()
+                if waited == SetupWait.LINK_GONE:
+                    cls.last_error = "The watch disconnected before its setup ended. It is read again at the next connection."
+                    logger.info("H5600: LifeLog read skipped: the link dropped before the watch's setup ended")
+                    return dataclasses.replace(StepCounterData.unavailable(), at_next_link=StepCounterData.NEXT_LINK_DROPPED)
+                if waited == SetupWait.TIMED_OUT:
+                    logger.warning("H5600: the watch did not report its setup (47 01); the LifeLog read goes on with the full setup")
             return await cls._run_attempts(connection, peek, zone)
         finally:
             cls._request_running = False
             cls.status = None
+            ConnectionSetup.on_transfer_ended()
 
     @classmethod
     async def _run_attempts(cls, connection: Any, peek: bool, zone: tzinfo | None) -> StepCounterData:
@@ -470,8 +484,9 @@ class H5600HealthIO:
     @classmethod
     async def _run_setup(cls, connection: Any, transfer: _Transfer) -> int | None:
         step_goal: int | None = None
-        logger.info(f"H5600: LifeLog setup: {len(cls.SETUP_COMMANDS)} reads")
-        for command in cls.SETUP_COMMANDS:
+        commands = cls.QUICK_SETUP_COMMANDS if ConnectionSetup.watch_setup_done else cls.SETUP_COMMANDS
+        logger.info(f"H5600: LifeLog setup: {len(commands)} reads" + (" (the watch's setup is done)" if ConnectionSetup.watch_setup_done else ""))
+        for command in commands:
             if transfer.lost:
                 break
             logger.debug(f"H5600: setup 0x{command:x} -> watch")

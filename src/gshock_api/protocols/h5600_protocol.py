@@ -18,13 +18,30 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from gshock_api.iolib.h5600_connection import ConnectionKeepAlive
+from gshock_api.iolib.h5600_connection_setup import ConnectionSetup
 from gshock_api.iolib.h5600_health_io import H5600HealthIO
 from gshock_api.iolib.h5600_lifelog_sync import H5600Channel, H5600LifeLogSync
+from gshock_api.logger import logger
 from gshock_api.model.step_counter_data import StepCounterData
 from gshock_api.protocols.standard_protocol import StandardProtocol
 
 if TYPE_CHECKING:
     from gshock_api.connection import Connection
+
+
+def _with_setup(standard: Callable[[bytes], None] | None, setup: Callable[[bytes], None]) -> Callable[[bytes], None]:
+    """The standard handler of a code, then the connection setup's. The setup reads several codes on its own, and the standard
+    handlers raise for a reply nobody asked for (their ``result`` is not set): that is not an error here."""
+
+    def handler(data: bytes) -> None:
+        if standard is not None:
+            try:
+                standard(data)
+            except Exception as error:
+                logger.debug(f"H5600: reply 0x{data[0]:02x} not awaited by its IO class ({type(error).__name__}: {error})")
+        setup(bytes(data))
+
+    return handler
 
 
 class H5600Protocol(StandardProtocol):
@@ -33,6 +50,16 @@ class H5600Protocol(StandardProtocol):
     @property
     def data_received_handlers(self) -> dict[int, Callable[[bytes], None]]:
         handlers = dict(super().data_received_handlers)
+        for code, setup in (
+            (0x10, ConnectionSetup.on_kind),
+            (0x11, ConnectionSetup.on_ble),
+            (0x23, ConnectionSetup.on_23),
+            (0x28, ConnectionSetup.on_28),
+            (0x3A, ConnectionSetup.on_3a),
+            (0x3B, ConnectionSetup.on_3b),
+            (0x39, ConnectionSetup.on_39),
+        ):
+            handlers[code] = _with_setup(handlers.get(code), setup)
         handlers[ConnectionKeepAlive.CHECK] = ConnectionKeepAlive.on_check
         handlers[ConnectionKeepAlive.SETUP] = ConnectionKeepAlive.on_setup
         handlers[H5600Channel.DRSP.key] = H5600HealthIO.on_drsp
@@ -55,3 +82,6 @@ class H5600Protocol(StandardProtocol):
 
 
 H5600_PROTOCOL = H5600Protocol()
+
+# The connection setup waits for a running transfer, and a transfer waits for the setup.
+ConnectionSetup.busy = H5600HealthIO.is_active  # type: ignore[assignment]

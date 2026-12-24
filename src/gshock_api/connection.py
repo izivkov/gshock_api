@@ -59,9 +59,11 @@ class Connection:
         """The link dropped (or was closed): a running DW-H5600 transfer ends at once and the keep-alive state starts over."""
         logger.info("Connection closed")
         from gshock_api.iolib.h5600_connection import ConnectionKeepAlive, H5600Link
+        from gshock_api.iolib.h5600_connection_setup import ConnectionSetup
         from gshock_api.iolib.h5600_health_io import H5600HealthIO
 
         H5600HealthIO.on_link_lost()
+        ConnectionSetup.on_link_lost()
         ConnectionKeepAlive.reset()
         H5600Link.detach()
 
@@ -119,8 +121,10 @@ class Connection:
                             logger.debug(f"start_notify failed for {char.uuid}: {e}")
 
             from gshock_api.iolib.h5600_connection import ConnectionKeepAlive, H5600Link
+            from gshock_api.iolib.h5600_connection_setup import ConnectionSetup
 
             ConnectionKeepAlive.reset()
+            ConnectionSetup.reset()
             H5600Link.attach(self)
             return True
 

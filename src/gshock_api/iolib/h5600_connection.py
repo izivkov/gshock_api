@@ -77,6 +77,19 @@ class H5600Link:
             logger.warning(f"H5600 write of {data.hex()} failed: {error}")
 
     @classmethod
+    def spawn(cls, coroutine: Coroutine[Any, Any, None]) -> None:
+        """Runs ``coroutine`` in the background (kept referenced until it ends)."""
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            coroutine.close()
+            logger.warning("H5600: a background step was dropped: no running event loop")
+            return
+        task = loop.create_task(coroutine)
+        cls._tasks.add(task)
+        task.add_done_callback(cls._tasks.discard)
+
+    @classmethod
     def write_all_features(cls, data: bytes) -> None:
         """A write with response to the all-features characteristic (used for ``49 01``, ``0x11``, ``0x3A``)."""
         cls._schedule(HANDLE_ALL_FEATURES, bytes(data))

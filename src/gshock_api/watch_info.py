@@ -300,7 +300,7 @@ EXACT_MODEL_MAP: dict[str, WatchModel] = {
     # Module 3577: GM-H5600
     "GM-H5600": WatchModel.DW_H5600,
     # Module 3586: GBX-H5600
-    "GBX-H5600": WatchModel.GBD,
+    "GBX-H5600": WatchModel.DW_H5600,
     # Module 3587: GDG-B100
     "GDG-B100": WatchModel.GBD,
     # Module 3599: GWF-300
@@ -460,6 +460,16 @@ def resolve_model_info(model: WatchModel) -> ModelInfo:
     return _MODEL_MAP.get(model, _MODEL_MAP[WatchModel.GENERIC])
 
 
+# Watches of a model that have more watch faces than the model's other members (Module 3586, GBX-H5600, adds face 4).
+FACES_BY_NAME: dict[str, int] = {"GBX-H5600": 4}
+
+
+def face_count_for(name: str) -> int:
+    """The number of watch faces of the watch with this exact name: its own count if listed, else its model's."""
+    model_name = name.removeprefix("CASIO ").strip()
+    return FACES_BY_NAME.get(model_name, resolve_model_info(resolve_model(name)).faceCount)
+
+
 class WatchInfo:
     """Tracks characteristics and capabilities of the currently connected watch."""
 
@@ -493,7 +503,7 @@ class WatchInfo:
             "hasStepCounter": info.hasStepCounter,
             "hasNewTimeFormat": info.hasNewTimeFormat,
             "hasSecondDial": info.hasSecondDial,
-            "faceCount": info.faceCount,
+            "faceCount": face_count_for(name),
         }
 
     def set_address(self, address: str) -> None:
@@ -619,7 +629,7 @@ class WatchInfo:
 
     @property
     def faceCount(self) -> int:
-        return self.info.faceCount
+        return face_count_for(self.name) if self.name else self.info.faceCount
 
     @property
     def hasMultipleFonts(self) -> bool:
