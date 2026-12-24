@@ -173,8 +173,26 @@ async def test_h5600_health(api: GshockAPI) -> None:
     data = await api.get_step_count()
     if data.h5600 is None:
         logger.error(f"H5600 health read failed: {', '.join(data.warnings)}")
-        return
-    log_h5600_health(data)
+    else:
+        log_h5600_health(data)
+
+    await test_h5600_settings(api)
+
+
+async def test_h5600_settings(api: GshockAPI) -> None:
+    """Read only: nothing is changed, and the workouts stay marked as new on the watch."""
+    for name, read in (
+        ("settings", api.get_settings),
+        ("sound mode", api.get_sound_mode),
+        ("smart alarm", api.get_smart_alarm),
+        ("watch face", api.get_watch_face),
+        ("alarms", api.get_alarms),
+        ("workouts", api.get_workouts),
+    ):
+        try:
+            logger.info(f"{name}: {pformat(await read())}")
+        except Exception as error:  # report it and go on with the next one
+            logger.error(f"{name} failed: {error}")
 
 
 def log_h5600_health(data: StepCounterData) -> None:

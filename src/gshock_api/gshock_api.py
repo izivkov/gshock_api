@@ -8,6 +8,9 @@ from gshock_api.iolib.button_pressed_io import WatchButton
 from gshock_api.iolib.dst_watch_state_io import DtsState
 from gshock_api.model.exercise_profile import ExerciseProfile
 from gshock_api.model.step_counter_data import StepCounterData
+from gshock_api.model.h5600_settings import SmartAlarm, SoundMode, WatchFace
+from gshock_api.model.h5600_workout import Workout
+from gshock_api.protocols.h5600_protocol import H5600Protocol
 from gshock_api.watch_info import watch_info
 
 T = TypeVar("T")
@@ -105,6 +108,39 @@ class GshockAPI:
         remains usable for follow-up BLE commands such as time changes.
         """
         return await watch_info.protocol.get_step_count(self.connection, peek)
+
+    # DW-H5600 family only.
+
+    def _h5600(self) -> H5600Protocol:
+        protocol = watch_info.protocol
+        if not isinstance(protocol, H5600Protocol):
+            raise NotImplementedError(f"{watch_info.model} is not a DW-H5600 family watch")
+        return protocol
+
+    async def get_sound_mode(self) -> SoundMode | None:
+        return await self._h5600().get_sound_mode(self.connection)
+
+    async def set_sound_mode(self, mode: SoundMode) -> None:
+        await self._h5600().set_sound_mode(self.connection, mode)
+
+    async def get_smart_alarm(self) -> SmartAlarm:
+        return await self._h5600().get_smart_alarm(self.connection)
+
+    async def set_smart_alarm(self, alarm: SmartAlarm) -> None:
+        await self._h5600().set_smart_alarm(self.connection, alarm)
+
+    async def get_watch_face(self) -> WatchFace:
+        return await self._h5600().get_watch_face(self.connection)
+
+    async def set_watch_face(self, face: int) -> None:
+        await self._h5600().set_watch_face(self.connection, face)
+
+    async def set_watch_face_item(self, slot: int, item: int) -> None:
+        await self._h5600().set_watch_face_item(self.connection, slot, item)
+
+    async def get_workouts(self, mark_fetched: bool = False, include_fetched: bool = False) -> list[Workout]:
+        """New workouts (all with include_fetched). With mark_fetched the watch counts them as fetched."""
+        return await self._h5600().get_workouts(self.connection, mark_fetched, include_fetched)
 
     async def get_reminders(self) -> list[Any]:
         """Gets the current events (reminders) from the watch."""

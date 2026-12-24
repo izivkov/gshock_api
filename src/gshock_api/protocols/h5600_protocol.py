@@ -2,10 +2,16 @@
 LifeLog read. A port of H5600Protocol, ConnectionSetup and ConnectionKeepAlive (GShockAPI)."""
 import asyncio
 from collections.abc import Callable
+import json
 from typing import Any
 
+from gshock_api.exceptions import GShockConnectionError
+from gshock_api.iolib import h5600_settings_io as codec
 from gshock_api.iolib.h5600_health_io import H5600HealthIO
+from gshock_api.iolib.h5600_workout_io import read_workouts
 from gshock_api.logger import logger
+from gshock_api.model.h5600_settings import SmartAlarm, SoundMode, WatchFace
+from gshock_api.model.h5600_workout import Workout
 from gshock_api.model.step_counter_data import StepCounterData
 from gshock_api.protocols.standard_protocol import HANDLE_ALL_FEATURES, StandardProtocol
 
@@ -14,6 +20,7 @@ ALWAYS_CONNECT_KINDS = (9, 10)
 SELF_CONNECT_KINDS = (13, 14)
 REPLY_TIMEOUT = 5.0
 SETUP_TIMEOUT = 20.0
+SETTLE = 1.0
 
 
 class H5600Protocol(StandardProtocol):
@@ -47,7 +54,7 @@ class H5600Protocol(StandardProtocol):
     @property
     def data_received_handlers(self) -> dict[int, Callable[[bytes], None]]:
         handlers = dict(super().data_received_handlers)
-        for code in (0x11, 0x23, 0x28, 0x3A, 0x3B, 0x43, 0x39):
+        for code in (0x11, 0x13, 0x23, 0x28, 0x39, 0x3A, 0x3B, 0x42, 0x43, 0x50, 0x51):
             handlers[code] = self._reply_handler(code, handlers.get(code))
         kind_handler = handlers[0x10]
 
@@ -173,8 +180,7 @@ class H5600Protocol(StandardProtocol):
             break
         logger.info(f"H5600: connection setup ended, last 0x39 value: {value.hex(' ') if value else None}")
 
-    async def get_step_count(self, connection: Any, peek: bool = False) -> StepCounterData:
-        """The full health read. `peek` has no effect on this watch."""
+    async def _ensure_setup(self, connection: Any) -> bool:
         self._on_link(connection)
         if self._kind is None:
             await self.get_pressed_button(connection)
@@ -182,9 +188,15 @@ class H5600Protocol(StandardProtocol):
         try:
             await asyncio.wait_for(self._setup_done.wait(), SETUP_TIMEOUT)
         except (TimeoutError, asyncio.TimeoutError):
+            logger.warning("H5600: the watch did not finish its setup (no 47 01)")
+            return False
+        return True
+
+    async def get_step_count(self, connection: Any, peek: bool = False) -> StepCounterData:
+        """The full health read. `peek` has no effect on this watch."""
+        if not await self._ensure_setup(connection):
             data = StepCounterData.unavailable()
             data.warnings.append("the watch did not finish its setup (no 47 01)")
-            logger.warning(f"H5600: {data.warnings[-1]}")
             return data
         goal = await self._read(0x43)
         await self._read(0x28)
@@ -193,3 +205,68 @@ class H5600Protocol(StandardProtocol):
 
     async def get_step_count_today(self, connection: Any) -> int:
         return (await self.get_step_count(connection)).current_day_steps or 0
+
+    async def get_workouts(
+        self, connection: Any, mark_fetched: bool = False, include_fetched: bool = False
+    ) -> list[Workout]:
+        if not await self._ensure_setup(connection):
+            raise GShockConnectionError("the watch did not finish its setup (no 47 01)")
+        return await read_workouts(connection, mark_fetched, include_fetched)
+
+    # Settings are read, changed and written back, then read again to confirm.
+
+    async def _frame(self, connection: Any, code: int) -> bytes:
+        self._on_link(connection)
+        frame = await self._read(code)
+        if frame is None or len(frame) != codec.SIZES[code]:
+            raise GShockConnectionError(f"no usable 0x{code:02x} frame: {frame.hex(' ') if frame else None}")
+        return frame
+
+    async def _modify(self, connection: Any, code: int, change: Callable[[bytes], bytes]) -> None:
+        before = await self._frame(connection, code)
+        after = change(before)
+        if after == before:
+            return
+        await connection.write(HANDLE_ALL_FEATURES, after)
+        await asyncio.sleep(SETTLE)
+        back = await self._frame(connection, code)
+        if back != after:
+            raise GShockConnectionError(f"0x{code:02x} not accepted: wrote {after.hex(' ')}, watch has {back.hex(' ')}")
+
+    async def get_basic_settings(self, connection: Any) -> dict[str, Any]:
+        from gshock_api.watch_info import watch_info
+
+        frame = await self._frame(connection, codec.BASIC)
+        return codec.decode_basic(frame, watch_info.shortLightDuration, watch_info.longLightDuration)
+
+    async def get_settings(self, connection: Any) -> dict[str, Any]:
+        return await self.get_basic_settings(connection)
+
+    async def set_settings(self, connection: Any, settings: Any) -> None:
+        from gshock_api.watch_info import watch_info
+
+        values = json.loads(settings) if isinstance(settings, str) else dict(settings)
+        await self._modify(
+            connection, codec.BASIC, lambda f: codec.apply_basic(f, values, watch_info.longLightDuration)
+        )
+
+    async def get_sound_mode(self, connection: Any) -> SoundMode | None:
+        return codec.decode_sound_mode(await self._frame(connection, codec.SOUND))
+
+    async def set_sound_mode(self, connection: Any, mode: SoundMode) -> None:
+        await self._modify(connection, codec.SOUND, lambda f: codec.apply_sound_mode(f, mode))
+
+    async def get_smart_alarm(self, connection: Any) -> SmartAlarm:
+        return codec.decode_smart_alarm(await self._frame(connection, codec.SMART_ALARM))
+
+    async def set_smart_alarm(self, connection: Any, alarm: SmartAlarm) -> None:
+        await self._modify(connection, codec.SMART_ALARM, lambda f: codec.apply_smart_alarm(f, alarm))
+
+    async def get_watch_face(self, connection: Any) -> WatchFace:
+        return codec.decode_watch_face(await self._frame(connection, codec.WATCH_FACE))
+
+    async def set_watch_face(self, connection: Any, face: int) -> None:
+        await self._modify(connection, codec.WATCH_FACE, lambda f: codec.apply_face_number(f, face))
+
+    async def set_watch_face_item(self, connection: Any, slot: int, item: int) -> None:
+        await self._modify(connection, codec.WATCH_FACE, lambda f: codec.apply_face_item(f, slot, item))
