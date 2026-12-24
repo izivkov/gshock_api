@@ -3,6 +3,7 @@ from enum import Enum, auto
 from typing import Any
 
 from gshock_api.protocols.analogue_protocol import AnalogueProtocol
+from gshock_api.protocols.h5600_protocol import H5600Protocol
 from gshock_api.protocols.mip_protocol import MipProtocol
 from gshock_api.protocols.standard_protocol import StandardProtocol
 from gshock_api.protocols.watch_protocol import WatchProtocol
@@ -40,6 +41,7 @@ class WatchModel(Enum):
 STANDARD_PROTOCOL = StandardProtocol()
 MIP_PROTOCOL = MipProtocol()
 ANALOGUE_PROTOCOL = AnalogueProtocol()
+H5600_PROTOCOL = H5600Protocol()
 
 
 @dataclass
@@ -214,6 +216,7 @@ _MODEL_LIST: list[ModelInfo] = [
         hasBatteryLevel=False, alwaysConnected=True, hasDateFormat=False,
         weekLanguageSupported=False,
         hasStepCounter=True,
+        protocol=H5600_PROTOCOL,
     ),
     ModelInfo(model=WatchModel.DW, hasAutoLight=True, hasReminders=False),
     ModelInfo(

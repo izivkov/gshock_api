@@ -1,6 +1,8 @@
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from gshock_api.model.h5600_health_data import H5600HealthData
+
 
 @dataclass
 class StepCounterData:
@@ -36,6 +38,9 @@ class StepCounterData:
     # Raw pending buckets and committed distance components from the life-log.
     pending_intensity: tuple[int, ...] = ()
     committed_distances: list[int] = field(default_factory=list)
+    # DW-H5600 family only.
+    h5600: H5600HealthData | None = None
+    stopped_early: bool = False
 
     @classmethod
     def unavailable(cls) -> "StepCounterData":

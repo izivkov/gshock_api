@@ -18,7 +18,8 @@ from gshock_api.exceptions import GShockConnectionError
 from gshock_api.gshock_api import GshockAPI
 from gshock_api.logger import logger
 from gshock_api.model.event import Event, RepeatPeriod, create_event_date
-from gshock_api.watch_info import watch_info
+from gshock_api.model.step_counter_data import StepCounterData
+from gshock_api.watch_info import WatchModel, watch_info
 
 destructive = True  # Set to True to enable destructive tests (time change, alarms, etc.)
 
@@ -50,6 +51,12 @@ async def run_api_tests(argv: Sequence[str]) -> None:  # noqa: PLR0915
         logger.info("Connected...")
 
         api = GshockAPI(connection)
+
+        # DW-H5600: health data only. The other tests write settings in a layout not yet ported for this watch.
+        if watch_info.model == WatchModel.DW_H5600:
+            await test_h5600_health(api)
+            await disconnect(connection)
+            return
 
         if watch_info.hasAppInfo:
             app_info = await api.get_app_info()
@@ -147,10 +154,48 @@ async def run_api_tests(argv: Sequence[str]) -> None:  # noqa: PLR0915
     except GShockConnectionError as e:
         logger.info(f"Connection problem: {e}")
 
+    await disconnect(connection)
+
+
+async def disconnect(connection: Connection) -> None:
     input("Hit any key to disconnect")
 
     await connection.disconnect()
     logger.info("--- END OF TESTS ---")
+
+
+async def test_h5600_health(api: GshockAPI) -> None:
+    """Reads the health data of a DW-H5600. Note that connecting writes the current system time to the watch."""
+    # Must come first: it also runs the connection setup the watch expects.
+    pressed_button = await api.get_pressed_button()
+    logger.info(f"pressed button: {pressed_button}")
+
+    data = await api.get_step_count()
+    if data.h5600 is None:
+        logger.error(f"H5600 health read failed: {', '.join(data.warnings)}")
+        return
+    log_h5600_health(data)
+
+
+def log_h5600_health(data: StepCounterData) -> None:
+    health = data.h5600
+    hourly = {hour: steps for hour, steps in enumerate(data.hourly_by_hour) if steps}
+    logger.info(f"read time: {data.timestamp}, stopped early: {data.stopped_early}")
+    logger.info(f"steps today: {data.current_day_steps} (goal {health.step_goal})")
+    logger.info(f"steps by hour: {hourly}, sum {sum(hourly.values())}")
+    logger.info(f"energy today: {health.energy_kcal} kcal")
+    logger.info(f"heart rate: {health.heart_rate}, {len(health.heart_rate_slots)} samples")
+    logger.info(f"activity (seconds): {health.activity}")
+    for night in health.sleep.nights:
+        logger.info(f"sleep: {pformat(night)}")
+        logger.info(f"sleep stages: {len(health.sleep.stages_by_night.get(night.date, []))}")
+    logger.info(f"SpO2: {pformat(health.spo2)}")
+    logger.info(f"cardio load: {health.cardio}")
+    logger.info(f"stairs: {pformat(health.stairs)}")
+    logger.info(f"closed days: {pformat(health.closed_days)}")
+    logger.info(f"hours of earlier days: {len(health.earlier_hours)}")
+    for warning in data.warnings:
+        logger.warning(warning)
 
 
 async def test_exercise_profile(api: GshockAPI) -> None:

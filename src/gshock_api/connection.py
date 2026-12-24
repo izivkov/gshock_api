@@ -32,6 +32,15 @@ class Connection:
     def notification_handler(
         self, characteristic: BleakGATTCharacteristic, data: bytearray
     ) -> None:
+        from gshock_api.iolib.h5600_health_io import H5600HealthIO
+
+        if H5600HealthIO.is_active():
+            if characteristic.uuid == CasioConstants.CASIO_DATA_REQUEST_SP_CHARACTERISTIC_UUID:
+                H5600HealthIO.on_drsp(bytes(data))
+                return
+            if characteristic.uuid == CasioConstants.CASIO_CONVOY_CHARACTERISTIC_UUID:
+                H5600HealthIO.on_convoy(bytes(data))
+                return
         # Lifelog transfers are fragmented on the DRSP/Convoy characteristics;
         # continuation packets do not contain a command key and must bypass
         # the normal first-byte dispatcher.
