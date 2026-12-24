@@ -1,5 +1,16 @@
 # G-Shock API Release Notes
 
+## [2.0.50] - 2026-12-24 - DW-H5600 Watch Face Settings and Bleak GATT Resolution Fixes
+
+### Added
+- Added support for getting and setting watch face configurations (`get_watch_face()`, `set_watch_face()`, and `set_watch_face_item()`) for DW-H5600 / GBX-H5600 models in `GshockAPI`.
+- Introduced `WatchFace` dataclass and `WATCH_FACE_ITEMS` definitions in `h5600_settings.py`.
+- Added `test_h5600_watch_faces()` to `src/examples/api_tests.py` to test cycling through all watch face layouts.
+
+### Fixed
+- Fixed an `AttributeError: 'int' object has no attribute 'uuid'` crash in `H5600HealthIO.request()` caused by dictionary handle iteration over `BleakGATTServiceCollection.characteristics`. Used `services.get_characteristic()` to properly resolve GATT characteristics by UUID.
+
+
 ## [2.0.48] - 2026-10-31 - F-B100W protocol support and protocol cleanup
 
 ### Added

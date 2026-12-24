@@ -44,11 +44,13 @@ It can perform the following tasks:
 - Set Home Time (Home City)
 - Set Alarms
 - Set Reminders
-- Set watch's settings.
+- Set watch's settings
+- Get/Set watch face settings (DW-H5600 / GBX-H5600 models)
 - Get watch's name
 - Get watch's battery level
 - Get Watch's temperature
 - Get/Set watch's Timer
+- Get step count & health data (DW-H5600 models)
 - Send notifications to watch (supported models)
 
 Running the tests
