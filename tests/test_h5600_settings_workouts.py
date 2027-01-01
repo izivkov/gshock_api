@@ -2,7 +2,7 @@ import asyncio
 import json
 
 from gshock_api.iolib import h5600_workout_decoder as decoder
-from gshock_api.iolib import h5600_workout_io
+from gshock_api.iolib import h5600_settings_io, h5600_workout_io
 from gshock_api.message_dispatcher import MessageDispatcher
 from gshock_api.model.h5600_settings import SmartAlarm, SoundMode
 from gshock_api.protocols import h5600_protocol
@@ -118,3 +118,19 @@ def test_workout_read(monkeypatch) -> None:
         assert not H5600HealthIO.is_active()
 
     asyncio.run(run())
+
+
+def test_home_location_and_workout_header_parity() -> None:
+    frame = h5600_settings_io.home_location_frame(50.846557, 4.351697)
+    assert frame[:3] == bytes([0x24, 0x00, 0x01])
+    assert frame[-1] == 0x04
+    assert len(frame) == 20
+
+    header = bytearray(256)
+    header[0], header[2] = 1, 4
+    header[32] = 0xFC
+    header[33:40] = bytes([0x26, 0x20, 0x12, 0x23, 0x07, 0x30, 0x00])
+    parsed = decoder.parse_header(bytes(header))
+    assert parsed is not None
+    assert parsed["utc_offset_raw"] == -4
+    assert parsed["format_version"] == 4

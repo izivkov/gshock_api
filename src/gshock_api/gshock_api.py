@@ -138,6 +138,10 @@ class GshockAPI:
     async def set_watch_face_item(self, slot: int, item: int) -> None:
         await self._h5600().set_watch_face_item(self.connection, slot, item)
 
+    async def set_home_location(self, latitude: float, longitude: float) -> None:
+        """Sets the sunrise/sunset home location on a DW-H5600 family watch."""
+        await self._h5600().set_home_location(self.connection, latitude, longitude)
+
     async def get_workouts(self, mark_fetched: bool = False, include_fetched: bool = False) -> list[Workout]:
         """New workouts (all with include_fetched). With mark_fetched the watch counts them as fetched."""
         return await self._h5600().get_workouts(self.connection, mark_fetched, include_fetched)

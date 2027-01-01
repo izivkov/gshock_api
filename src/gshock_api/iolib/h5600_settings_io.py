@@ -1,5 +1,7 @@
 """Layouts of the DW-H5600 settings frames. Pure functions: each takes the frame the watch sent and returns
 the changed one, so that bytes we do not understand are written back unchanged."""
+import struct
+
 from gshock_api.model.h5600_settings import WATCH_FACE_ITEMS, SmartAlarm, SoundMode, WatchFace
 
 BASIC, SOUND, SMART_ALARM, WATCH_FACE = 0x13, 0x42, 0x50, 0x51
@@ -78,3 +80,9 @@ def apply_face_item(frame: bytes, slot: int, item: int) -> bytes:
     out = bytearray(frame)
     out[slot + 1] = item
     return bytes(out)
+
+
+def home_location_frame(latitude: float, longitude: float) -> bytes:
+    if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+        raise ValueError("bad home location")
+    return bytes([0x24, 0x00, 0x01]) + struct.pack(">dd", latitude, longitude) + bytes([0x04])

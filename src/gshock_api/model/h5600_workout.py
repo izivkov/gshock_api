@@ -17,6 +17,8 @@ class Workout:
     sport_name: str
     start_utc: datetime | None
     end_utc: datetime | None
+    utc_offset_raw: int
+    format_version: int
     has_gps: bool
     summary: dict[str, float] = field(default_factory=dict)
     laps: list[dict[str, float]] = field(default_factory=list)

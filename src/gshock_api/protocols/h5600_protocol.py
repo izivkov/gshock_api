@@ -199,9 +199,9 @@ class H5600Protocol(StandardProtocol):
             data.warnings.append("the watch did not finish its setup (no 47 01)")
             return data
         goal = await self._read(0x43)
-        await self._read(0x28)
+        condition = await self._read(0x28)
         step_goal = int.from_bytes(goal[1:3], "little") if goal and len(goal) >= 3 else None
-        return await H5600HealthIO.request(connection, step_goal)
+        return await H5600HealthIO.request(connection, step_goal, condition)
 
     async def get_step_count_today(self, connection: Any) -> int:
         return (await self.get_step_count(connection)).current_day_steps or 0
@@ -270,3 +270,7 @@ class H5600Protocol(StandardProtocol):
 
     async def set_watch_face_item(self, connection: Any, slot: int, item: int) -> None:
         await self._modify(connection, codec.WATCH_FACE, lambda f: codec.apply_face_item(f, slot, item))
+
+    async def set_home_location(self, connection: Any, latitude: float, longitude: float) -> None:
+        self._on_link(connection)
+        await connection.write(HANDLE_ALL_FEATURES, codec.home_location_frame(latitude, longitude))

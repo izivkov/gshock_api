@@ -92,14 +92,18 @@ class H5600HealthIO:
             H5600HealthIO._queue.put_nowait((CONVOY_HANDLE, data))
 
     @staticmethod
-    async def request(connection: ConnectionProtocol, step_goal: int | None = None) -> StepCounterData:
+    async def request(
+        connection: ConnectionProtocol,
+        step_goal: int | None = None,
+        watch_condition: bytes | None = None,
+    ) -> StepCounterData:
         """Reads the LifeLog. The connection setup must be done (see H5600Protocol)."""
         if H5600HealthIO._lock is None:
             H5600HealthIO._lock = asyncio.Lock()
         async with H5600HealthIO._lock:
             why = "the watch did not answer"
             for attempt in range(1, H5600HealthIO.MAX_ATTEMPTS + 1):
-                data, why = await H5600HealthIO._attempt(connection, step_goal)
+                data, why = await H5600HealthIO._attempt(connection, step_goal, watch_condition)
                 if data is not None:
                     return data
                 if why is not None:
@@ -113,7 +117,9 @@ class H5600HealthIO:
 
     @staticmethod
     async def _attempt(
-        connection: ConnectionProtocol, step_goal: int | None
+        connection: ConnectionProtocol,
+        step_goal: int | None,
+        watch_condition: bytes | None,
     ) -> tuple[StepCounterData | None, str | None]:
         """(data, None) on success, (None, reason) to give up, (None, None) to try again."""
         sync = LifeLogSync()
@@ -176,7 +182,12 @@ class H5600HealthIO:
             if sync.refused is not None:
                 return None, "battery too low" if sync.refused == BATTERY_LOW else "watch too cold"
             if sync.phase == "done":
-                data = h5600_health_decoder.decode(notifications, announced, step_goal=step_goal)
+                data = h5600_health_decoder.decode(
+                    notifications,
+                    announced,
+                    step_goal=step_goal,
+                    watch_condition=watch_condition,
+                )
                 return data, None if data is not None else "no LifeLog header in the data"
             # Stalled or out of time: keep the blocks the watch confirmed, if any.
             if not confirmed:
@@ -185,6 +196,7 @@ class H5600HealthIO:
                 notifications[:confirmed_count],
                 {k: v for k, v in announced.items() if k in confirmed},
                 step_goal=step_goal,
+                watch_condition=watch_condition,
             )
             if data is not None:
                 data.stopped_early = True

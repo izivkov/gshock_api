@@ -6,11 +6,13 @@ import struct
 
 from gshock_api.model.h5600_health_data import (
     ActivitySeconds,
+    BreathingSession,
     CardioStatus,
     ClosedDay,
     DatedHour,
     H5600HealthData,
     HeartRateSlot,
+    HeartRateSamples,
     HeartRateSummary,
     SleepData,
     SleepNight,
@@ -176,8 +178,9 @@ def _closed_day(r: bytes) -> ClosedDay | None:
         steps = steps if steps is not None and steps <= MAX_DAY_STEPS else None
         percent = _u16(r, 18) if _u16(r, 18) < 0xFFFE else None
     heart = HeartRateSummary(_bpm(r, 100), _bpm(r, 102), _bpm(r, 104)) if r[99] == 0x5E else None
+    zone = r[3] if r[3] not in (0xFF, 0xFE) else None
     return ClosedDay(
-        day, None if energy is None else energy // ENERGY_SCALE, steps, goal, percent, _activity(r, 25), heart
+        day, zone, None if energy is None else energy // ENERGY_SCALE, steps, goal, percent, _activity(r, 25), heart
     )
 
 
@@ -212,8 +215,11 @@ def _night(r: bytes, zone: tzinfo | None) -> tuple[SleepNight, datetime | None] 
         woke += timedelta(days=1)
     local_fell = None if fell is None else _local(fell, zone)
     local_woke = None if woke is None else _local(woke, zone)
+    raw_zone = r[3]
+    zone_quarter_hours = raw_zone if raw_zone not in (0xFF, 0xFE) else None
     night = SleepNight(
         date=record_date if local_woke is None else local_woke.date(),
+        zone_quarter_hours=zone_quarter_hours,
         sleep_score=within(_u8(r[30]), 1, 100),
         recharge_status=within(_u8(r[5]), 1, 6),
         recharge_level=_u8(r[6]),
@@ -278,6 +284,15 @@ def _spo2(body: bytes) -> list[Spo2Reading]:
     return sorted(out, key=lambda x: x.time)
 
 
+def _breathing(body: bytes) -> list[BreathingSession]:
+    out = []
+    for r in _records(body, 15):
+        time = _bcd_datetime(r)
+        if time is not None:
+            out.append(BreathingSession(time, [_u8(b) for b in r[6:14]]))
+    return sorted(out, key=lambda x: x.time)
+
+
 def _cardio_block(data: bytes, at: int, day: date) -> CardioStatus | None:
     if len(data) < at + 9:
         return None
@@ -323,6 +338,7 @@ def decode(
     announced: dict[int, int],
     zone: tzinfo | None = None,
     step_goal: int | None = None,
+    watch_condition: bytes | None = None,
 ) -> StepCounterData | None:
     stream = lifelog_stream(notifications, announced)
     if len(stream) < HEADER_SIZE or stream[:5] != HEADER_MAGIC:
@@ -383,16 +399,40 @@ def decode(
             slots.append(HeartRateSlot(_local(first - timedelta(minutes=2 * i), zone), record[0], reliability))
     slots.reverse()
 
+    recent_values = [
+        record[0]
+        for record in _records(heart_body, 4)
+        if 30 <= record[0] <= 220
+    ]
+    recent = (
+        HeartRateSamples(
+            count=len(recent_values),
+            min_bpm=min(recent_values),
+            max_bpm=max(recent_values),
+            average_bpm=sum(recent_values) // len(recent_values),
+        )
+        if recent_values
+        else None
+    )
+
     stats = frames.get(0x65)
     closed = [d for d in map(_closed_day, _records(frames.get(0x63, b""), CLOSED_DAY_BYTES)) if d is not None]
     health = H5600HealthData(
         energy_kcal=_u16(stream, 18),
         step_goal=step_goal,
         heart_rate=None if stats is None else HeartRateSummary(_bpm(stats, 88), _bpm(stats, 90), _bpm(stats, 92)),
+        recent_heart_rate=recent,
+        life_log_pending=(
+            bool(watch_condition[9]) if watch_condition is not None and len(watch_condition) > 9 else None
+        ),
+        activity_log_pending=(
+            watch_condition[7] in (1, 2) if watch_condition is not None and len(watch_condition) > 7 else None
+        ),
         heart_rate_slots=slots,
         activity=None if stats is None else _activity(stats, 15),
         sleep=decode_sleep(frames.get(0x53, b""), frames.get(0x5A, b""), zone),
         spo2=_spo2(frames.get(0x59, b"")),
+        breathing_sessions=_breathing(frames.get(0x58, b"")),
         cardio=_cardio(frames.get(0x5B, b""), stats or b"", today),
         stairs=_stairs(frames.get(0x57, b"")),
         closed_days=sorted(closed, key=lambda d: d.date),

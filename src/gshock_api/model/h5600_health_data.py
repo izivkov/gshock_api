@@ -11,6 +11,14 @@ class HeartRateSummary:
 
 
 @dataclass
+class HeartRateSamples:
+    count: int
+    min_bpm: int
+    max_bpm: int
+    average_bpm: int
+
+
+@dataclass
 class HeartRateSlot:
     time: datetime
     bpm: int
@@ -31,6 +39,7 @@ class ActivitySeconds:
 @dataclass
 class ClosedDay:
     date: date
+    zone_quarter_hours: int | None
     energy_kcal: int | None
     steps: int | None
     step_goal: int | None
@@ -56,6 +65,7 @@ class SleepStage:
 @dataclass
 class SleepNight:
     date: date
+    zone_quarter_hours: int | None
     sleep_score: int | None
     recharge_status: int | None
     recharge_level: int | None
@@ -86,6 +96,12 @@ class Spo2Reading:
 
 
 @dataclass
+class BreathingSession:
+    time: datetime
+    duration_digits: list[int | None]
+
+
+@dataclass
 class CardioStatus:
     date: date
     load_ratio: float | None
@@ -106,10 +122,14 @@ class H5600HealthData:
     energy_kcal: int | None = None
     step_goal: int | None = None
     heart_rate: HeartRateSummary | None = None
+    recent_heart_rate: HeartRateSamples | None = None
+    life_log_pending: bool | None = None
+    activity_log_pending: bool | None = None
     heart_rate_slots: list[HeartRateSlot] = field(default_factory=list)
     activity: ActivitySeconds | None = None
     sleep: SleepData = field(default_factory=SleepData)
     spo2: list[Spo2Reading] = field(default_factory=list)
+    breathing_sessions: list[BreathingSession] = field(default_factory=list)
     cardio: CardioStatus | None = None
     stairs: list[StairsRecord] = field(default_factory=list)
     closed_days: list[ClosedDay] = field(default_factory=list)

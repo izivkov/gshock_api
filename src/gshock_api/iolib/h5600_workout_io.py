@@ -187,6 +187,7 @@ class WorkoutTransfer:
             for index, (slot, header) in enumerate(headers):
                 data = await self.chain(DATA, header["data_address"], header["data_bytes"])
                 laps = await self.chain(LAPS, header["lap_address"], header["lap_bytes"])
+                await self.chain(LAPS, header["minute_lap_address"], header["minute_lap_bytes"])
                 workouts.append(decoder.build_workout(slot, header, data, laps))
                 if mark_fetched:
                     fetched.add(slot)

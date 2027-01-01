@@ -9,6 +9,7 @@ from gshock_api.iolib import h5600_health_decoder as decoder
 from gshock_api.iolib.h5600_health_io import H5600HealthIO
 from gshock_api.message_dispatcher import MessageDispatcher
 from gshock_api.protocols.h5600_protocol import H5600Protocol
+from examples.api_tests import format_h5600_health
 
 DATA = Path(__file__).parent / "data"
 BRUSSELS = ZoneInfo("Europe/Brussels")
@@ -35,6 +36,18 @@ def test_recorded_lifelog_decodes_with_valid_checksums() -> None:
     assert data is not None
     assert data.current_day_steps is not None
     assert any(data.hourly_by_hour)
+
+
+def test_h5600_health_formats_user_readable_summary() -> None:
+    notifications, announced = capture()
+    data = decoder.decode(notifications, announced, ZoneInfo("America/Toronto"))
+    assert data is not None
+    formatted = format_h5600_health(data)
+    assert "H5600 Health" in formatted
+    assert "Daily activity:" in formatted
+    assert "Heart rate:" in formatted
+    assert "Sleep:" in formatted
+    assert "Closed days:" in formatted
 
 
 def test_recorded_night() -> None:

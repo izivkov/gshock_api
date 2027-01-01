@@ -18,10 +18,11 @@ from gshock_api.exceptions import GShockConnectionError
 from gshock_api.gshock_api import GshockAPI
 from gshock_api.logger import logger
 from gshock_api.model.event import Event, RepeatPeriod, create_event_date
+from gshock_api.model.h5600_settings import SmartAlarm, SoundMode
 from gshock_api.model.step_counter_data import StepCounterData
 from gshock_api.watch_info import WatchModel, watch_info
 
-destructive = True  # Set to True to enable destructive tests (time change, alarms, etc.)
+destructive = False  # Set True only to enable watch-changing tests (time, alarms, settings, etc.)
 
 async def main(argv: Sequence[str]) -> None:
     await run_api_tests(argv)
@@ -52,7 +53,7 @@ async def run_api_tests(argv: Sequence[str]) -> None:  # noqa: PLR0915
 
         api = GshockAPI(connection)
 
-        # DW-H5600: health data only. The other tests write settings in a layout not yet ported for this watch.
+        # DW-H5600: its own health, settings, workout, and watch-face test flow.
         if watch_info.model == WatchModel.DW_H5600:
             await test_h5600_health(api)
             await disconnect(connection)
@@ -179,7 +180,7 @@ async def test_h5600_health(api: GshockAPI) -> None:
     await test_h5600_settings(api)
 
     if destructive:
-        await test_h5600_watch_faces(api)
+        await test_h5600_changes(api)
 
 
 async def test_h5600_settings(api: GshockAPI) -> None:
@@ -196,6 +197,59 @@ async def test_h5600_settings(api: GshockAPI) -> None:
             logger.info(f"{name}: {pformat(await read())}")
         except Exception as error:  # report it and go on with the next one
             logger.error(f"{name} failed: {error}")
+
+
+async def test_h5600_changes(api: GshockAPI) -> None:
+    """Opt-in H5600 writes. Each supported setting is read, changed, read back, and restored."""
+    logger.info("--- Testing H5600 settings changes ---")
+
+    try:
+        original_basic = await api.get_basic_settings()
+        logger.info(f"Initial H5600 basic settings: {original_basic}")
+        changed_basic = dict(original_basic)
+        changed_basic["hourly_chime"] = not bool(original_basic.get("hourly_chime", False))
+        await api.set_settings(changed_basic)
+        readback_basic = await api.get_basic_settings()
+        if readback_basic.get("hourly_chime") != changed_basic["hourly_chime"]:
+            logger.error("H5600 basic settings mismatch")
+        await api.set_settings(original_basic)
+    except Exception as error:
+        logger.error(f"H5600 basic settings test failed: {error}")
+
+    try:
+        original_sound = await api.get_sound_mode()
+        if original_sound is None:
+            raise GShockConnectionError("H5600 sound mode returned an unknown value")
+        new_sound = (
+            SoundMode.VIBE_ONLY
+            if original_sound != SoundMode.VIBE_ONLY
+            else SoundMode.ALL_ON
+        )
+        await api.set_sound_mode(new_sound)
+        if await api.get_sound_mode() != new_sound:
+            logger.error("H5600 sound mode mismatch")
+        await api.set_sound_mode(original_sound)
+    except Exception as error:
+        logger.error(f"H5600 sound mode test failed: {error}")
+
+    try:
+        original_alarm = await api.get_smart_alarm()
+        test_alarm = SmartAlarm(
+            hour=(original_alarm.hour + 1) % 24,
+            minute=original_alarm.minute,
+            enabled=not original_alarm.enabled,
+            snooze=not original_alarm.snooze,
+            window_minutes=original_alarm.window_minutes,
+        )
+        await api.set_smart_alarm(test_alarm)
+        if await api.get_smart_alarm() != test_alarm:
+            logger.error("H5600 smart alarm mismatch")
+        await api.set_smart_alarm(original_alarm)
+    except Exception as error:
+        logger.error(f"H5600 smart alarm test failed: {error}")
+
+    await test_h5600_watch_faces(api)
+    await test_h5600_watch_face_items(api)
 
 
 async def test_h5600_watch_faces(api: GshockAPI) -> None:
@@ -224,25 +278,191 @@ async def test_h5600_watch_faces(api: GshockAPI) -> None:
         logger.error(f"test_h5600_watch_faces failed: {error}")
 
 
+async def test_h5600_watch_face_items(api: GshockAPI) -> None:
+    """Cycles one watch-face display item and restores the original item slots."""
+    logger.info("--- Testing H5600 Watch Face Items ---")
+    try:
+        initial = await api.get_watch_face()
+        for slot in range(1, 5):
+            original_item = initial.items[slot - 1]
+            test_item = 10 if original_item != 10 else 0
+            await api.set_watch_face_item(slot, test_item)
+            updated = await api.get_watch_face()
+            if updated.items[slot - 1] != test_item:
+                logger.error(f"H5600 watch-face item mismatch in slot {slot}")
+            await api.set_watch_face_item(slot, original_item)
+    except Exception as error:
+        logger.error(f"test_h5600_watch_face_items failed: {error}")
+
+
 def log_h5600_health(data: StepCounterData) -> None:
     health = data.h5600
-    hourly = {hour: steps for hour, steps in enumerate(data.hourly_by_hour) if steps}
-    logger.info(f"read time: {data.timestamp}, stopped early: {data.stopped_early}")
-    logger.info(f"steps today: {data.current_day_steps} (goal {health.step_goal})")
-    logger.info(f"steps by hour: {hourly}, sum {sum(hourly.values())}")
-    logger.info(f"energy today: {health.energy_kcal} kcal")
-    logger.info(f"heart rate: {health.heart_rate}, {len(health.heart_rate_slots)} samples")
-    logger.info(f"activity (seconds): {health.activity}")
-    for night in health.sleep.nights:
-        logger.info(f"sleep: {pformat(night)}")
-        logger.info(f"sleep stages: {len(health.sleep.stages_by_night.get(night.date, []))}")
-    logger.info(f"SpO2: {pformat(health.spo2)}")
-    logger.info(f"cardio load: {health.cardio}")
-    logger.info(f"stairs: {pformat(health.stairs)}")
-    logger.info(f"closed days: {pformat(health.closed_days)}")
-    logger.info(f"hours of earlier days: {len(health.earlier_hours)}")
+    if health is None:
+        logger.info("H5600 health data: unavailable")
+        for warning in data.warnings:
+            logger.warning(warning)
+        return
+
+    logger.info(format_h5600_health(data))
     for warning in data.warnings:
         logger.warning(warning)
+
+
+def format_duration(minutes: int | None) -> str:
+    if minutes is None:
+        return "n/a"
+    hours, remainder = divmod(minutes, 60)
+    return f"{hours}h {remainder:02d}m" if hours else f"{remainder}m"
+
+
+def format_h5600_health(data: StepCounterData) -> str:
+    """Returns a human-readable H5600 health summary suitable for logs or a console."""
+    health = data.h5600
+    if health is None:
+        return "H5600 health data: unavailable"
+
+    lines = [
+        "H5600 Health",
+        f"  Read time: {data.timestamp.strftime('%Y-%m-%d %H:%M') if data.timestamp else 'n/a'}"
+        f"{' (partial transfer)' if data.stopped_early else ''}",
+        "  Daily activity:",
+        f"    Steps: {data.current_day_steps if data.current_day_steps is not None else 'n/a'}"
+        f" / {health.step_goal if health.step_goal is not None else 'n/a'}",
+        f"    Energy: {health.energy_kcal if health.energy_kcal is not None else 'n/a'} kcal",
+    ]
+
+    hourly = {
+        hour: steps
+        for hour, steps in enumerate(data.hourly_by_hour)
+        if steps is not None
+    }
+    if hourly:
+        lines.append(
+            "    Hourly steps: "
+            + ", ".join(f"{hour:02d}:00={steps}" for hour, steps in hourly.items())
+        )
+
+    if health.activity is not None:
+        activity = health.activity
+        lines.extend([
+            "  Activity time:",
+            f"    Running {format_duration(activity.run // 60)}, "
+            f"walking {format_duration(activity.walk // 60)}, "
+            f"cycling {format_duration(activity.cycle // 60)}",
+            f"    Sitting {format_duration(activity.sitting // 60)}, "
+            f"other {format_duration(activity.other // 60)}, "
+            f"still {format_duration(activity.still // 60)}",
+            f"    Active total: {format_duration(activity.active // 60)}",
+        ])
+
+    lines.append("  Heart rate:")
+    if health.heart_rate is not None:
+        heart = health.heart_rate
+        lines.append(
+            f"    Daily range: {heart.min_bpm if heart.min_bpm is not None else 'n/a'}-"
+            f"{heart.max_bpm if heart.max_bpm is not None else 'n/a'} bpm"
+            f" / resting {heart.resting_bpm if heart.resting_bpm is not None else 'n/a'} bpm"
+        )
+    if health.recent_heart_rate is not None:
+        recent = health.recent_heart_rate
+        lines.append(
+            f"    Recent: {recent.average_bpm} bpm average "
+            f"({recent.min_bpm}-{recent.max_bpm} bpm across {recent.count} samples)"
+        )
+    if health.heart_rate_slots:
+        bpm = [slot.bpm for slot in health.heart_rate_slots]
+        lines.append(
+            f"    2-minute samples: {len(bpm)}, range {min(bpm)}-{max(bpm)} bpm"
+        )
+    if health.heart_rate is None and health.recent_heart_rate is None and not health.heart_rate_slots:
+        lines.append("    No heart-rate data")
+
+    lines.append("  Sleep:")
+    if not health.sleep.nights:
+        lines.append("    No sleep nights")
+    else:
+        recharge_names = {1: "Very poor", 2: "Poor", 3: "Fair", 4: "Good", 5: "Very good", 6: "Excellent"}
+        for night in health.sleep.nights:
+            recharge = recharge_names.get(night.recharge_status, "n/a")
+            lines.append(
+                f"    {night.date}: score {night.sleep_score if night.sleep_score is not None else 'n/a'}, "
+                f"recharge {recharge}"
+            )
+            lines.append(
+                f"      Asleep {night.fell_asleep.strftime('%H:%M') if night.fell_asleep else 'n/a'}"
+                f" - woke {night.woke_up.strftime('%H:%M') if night.woke_up else 'n/a'}"
+                f" / in bed {format_duration(night.total_sleep_minutes)}"
+            )
+            lines.append(
+                f"      Deep {format_duration(night.deep_minutes)}, "
+                f"light {format_duration(night.light_minutes)}, "
+                f"REM {format_duration(night.rem_minutes)}, "
+                f"awake {format_duration(night.awake_minutes)}"
+            )
+            stage_count = len(health.sleep.stages_by_night.get(night.date, []))
+            if stage_count:
+                lines.append(f"      Sleep stages: {stage_count} stage changes")
+
+    lines.append(
+        "  Blood oxygen: "
+        + (
+            ", ".join(f"{reading.time.strftime('%Y-%m-%d %H:%M')}={reading.percent}%"
+                      for reading in health.spo2)
+            if health.spo2
+            else "no readings"
+        )
+    )
+
+    if health.breathing_sessions:
+        lines.append(
+            "  Breathing sessions: "
+            + ", ".join(
+                f"{session.time.strftime('%Y-%m-%d %H:%M')}"
+                for session in health.breathing_sessions
+            )
+        )
+    else:
+        lines.append("  Breathing sessions: none")
+
+    if health.cardio is not None:
+        cardio = health.cardio
+        lines.append(
+            "  Cardio load: "
+            f"{cardio.load_ratio if cardio.load_ratio is not None else 'n/a'} "
+            f"(feedback {cardio.feedback if cardio.feedback is not None else 'n/a'}, "
+            f"strain {cardio.strain if cardio.strain is not None else 'n/a'}, "
+            f"tolerance {cardio.tolerance if cardio.tolerance is not None else 'n/a'})"
+        )
+    else:
+        lines.append("  Cardio load: no reading")
+
+    if health.stairs:
+        lines.append(
+            "  Stairs: "
+            + ", ".join(
+                f"{stairs.time.strftime('%Y-%m-%d %H:%M')} up={stairs.up}, down={stairs.down}"
+                for stairs in health.stairs
+            )
+        )
+    else:
+        lines.append("  Stairs: no readings")
+
+    if health.closed_days:
+        lines.append("  Closed days:")
+        for closed in health.closed_days:
+            lines.append(
+                f"    {closed.date}: {closed.steps if closed.steps is not None else 'n/a'} steps"
+                f" / goal {closed.step_goal if closed.step_goal is not None else 'n/a'}"
+                f" ({closed.goal_percent if closed.goal_percent is not None else 'n/a'}%), "
+                f"{closed.energy_kcal if closed.energy_kcal is not None else 'n/a'} kcal"
+            )
+
+    lines.append(
+        "  Pending transfers: "
+        f"LifeLog={health.life_log_pending if health.life_log_pending is not None else 'unknown'}, "
+        f"workouts={health.activity_log_pending if health.activity_log_pending is not None else 'unknown'}"
+    )
+    return "\n".join(lines)
 
 
 async def test_exercise_profile(api: GshockAPI) -> None:

@@ -231,12 +231,16 @@ def parse_header(header: bytes) -> dict | None:
         "sport": header[0],
         "has_gps": bool(header[1] & 0x02),
         "version": struct.unpack_from("<H", header, 2)[0] & 0x7FFF,
+        "format_version": struct.unpack_from("<H", header, 2)[0] & 0x7FFF,
         "data_bytes": u32(10),
         "lap_bytes": u32(18),
+        "minute_lap_bytes": u32(26),
+        "utc_offset_raw": struct.unpack_from("<b", header, 32)[0],
         "start": _time(header, 33),
         "end": _time(header, 40),
         "data_address": u32(47),
         "lap_address": u32(51),
+        "minute_lap_address": u32(55),
         "raw": bytes(header[:256]),
     }
 
@@ -276,6 +280,8 @@ def _rows(payload: bytes, spec: str | None, is_lap: bool) -> list[dict[str, floa
 def build_workout(slot: int, header: dict, data_blocks: list[bytes], lap_blocks: list[bytes]) -> Workout:
     kind = family(header["sport"])
     warnings = [] if kind is not None else [f"unknown sport code {header['sport']}"]
+    if header["sport"] in (2, 3, 6, 7):
+        warnings.append("sport is decoded like its running or walking kind (unconfirmed)")
     data = join_blocks(data_blocks)
     laps = join_blocks(lap_blocks)
     if len(data) < header["data_bytes"] or len(laps) < header["lap_bytes"]:
@@ -286,6 +292,8 @@ def build_workout(slot: int, header: dict, data_blocks: list[bytes], lap_blocks:
         sport_name=SPORTS.get(header["sport"], f"Sport {header['sport']}"),
         start_utc=header["start"],
         end_utc=header["end"],
+        utc_offset_raw=header["utc_offset_raw"],
+        format_version=header["version"],
         has_gps=header["has_gps"],
         summary=_summary(header, kind),
         laps=_rows(laps[:header["lap_bytes"]], LAPS.get(kind), is_lap=True),
